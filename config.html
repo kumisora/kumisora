@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kumisora · Configurações</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="tela">
+  <header class="topo">
+    <a class="marca" data-pagina="index.html"><span data-logo></span>Kumisora</a>
+    <a class="botao" data-pagina="painel.html">Painel</a>
+  </header>
+  <div class="topo"><b id="unidade"></b><span class="selo" id="status"></span></div>
+
+  <section class="cartao">
+    <h2>Voz e som</h2>
+    <label class="marcar"><input type="radio" name="voz" value="feminina">Voz Feminina</label>
+    <label class="marcar"><input type="radio" name="voz" value="masculina">Voz Masculina</label>
+    <label>Voz específica deste aparelho<select id="vozURI"></select></label>
+    <label><span>Velocidade: <b id="vel"></b></span><input type="range" id="velocidade" min="0.75" max="1.15" step="0.05"></label>
+    <label>Pré-aviso<select id="preaviso">
+      <option value="ding">Ding suave</option>
+      <option value="pulso">Pulso duplo</option>
+      <option value="nenhum">Sem toque</option>
+    </select></label>
+    <label>Repetição automática<select id="repeticao">
+      <option value="0">Desligada</option>
+      <option value="20">A cada 20s</option>
+      <option value="30">A cada 30s</option>
+    </select></label>
+    <label class="marcar"><input type="checkbox" id="repetirDestino">Falar o destino duas vezes</label>
+    <button class="botao forte" id="testarVoz">Testar voz</button>
+  </section>
+
+  <section class="cartao">
+    <h2>Tela e privacidade</h2>
+    <label>Perfil<select id="perfil"></select></label>
+    <label class="marcar"><input type="checkbox" id="contraste">Alto contraste</label>
+    <label class="marcar"><input type="checkbox" id="contador">Mostrar fila e espera estimada</label>
+    <label>Máscara do nome (LGPD)<select id="mascara">
+      <option value="nenhuma">Nenhuma: João Silva</option>
+      <option value="inicial">Inicial: João S.</option>
+      <option value="primeiro">Primeiro nome: João</option>
+    </select></label>
+    <label class="marcar"><input type="checkbox" id="mascaraNaFala">Aplicar a máscara também na fala</label>
+  </section>
+
+  <section class="cartao">
+    <h2>Nuvem gratuita (opcional)</h2>
+    <p class="apoio">Necessária para parear aparelhos diferentes. Deixe a chave como está no primeiro aparelho.</p>
+    <label>URL do Firebase Realtime Database<input id="url" type="url" placeholder="https://seu-projeto-default-rtdb.firebaseio.com"></label>
+    <label>Chave da unidade (não divulgue)<input id="chave" autocapitalize="off" maxlength="40"></label>
+    <label>Atualização<select id="modoNuvem">
+      <option value="sse">Tempo real (SSE)</option>
+      <option value="polling">Consulta a cada 3 segundos</option>
+    </select></label>
+    <div class="dupla">
+      <button class="botao cheio" id="salvarNuvem">Salvar nuvem</button>
+      <button class="botao" id="desligar">Desligar nuvem</button>
+    </div>
+    <p class="aviso" id="msgNuvem" role="alert"></p>
+  </section>
+
+  <section class="cartao">
+    <h2>Integração</h2>
+    <p class="apoio">Formato para a futura rota POST /api/chamar. A rota ainda não existe; o teste roda só neste aparelho.</p>
+    <textarea id="json" spellcheck="false"></textarea>
+    <div class="dupla">
+      <button class="botao" id="copiarJson">Copiar JSON</button>
+      <button class="botao cheio" id="testarJson">Testar JSON</button>
+    </div>
+    <p class="aviso" id="msgJson" role="status"></p>
+  </section>
+</main>
+<script type="module">
+import { copiar } from './intro.js';
+import * as S from './sync.js';
+import { testarVoz, vozesPt, aoMudarVozes } from './audio.js';
+
+const $ = id => document.getElementById(id);
+const CAMPOS = ['perfil', 'velocidade', 'preaviso', 'repeticao', 'repetirDestino', 'contraste', 'contador', 'mascara', 'mascaraNaFala'];
+const NUMEROS = ['velocidade', 'repeticao'];
+
+function listarVozes() {
+  const lista = $('vozURI');
+  lista.textContent = '';
+  lista.add(new Option('Automática', ''));
+  vozesPt().forEach(v => lista.add(new Option(v.name + ' (' + v.lang + ')', v.voiceURI)));
+  lista.value = S.obterConfig().vozURI;
+  if (lista.selectedIndex < 0) lista.value = '';
+}
+
+function preencher() {
+  const config = S.obterConfig();
+  CAMPOS.forEach(k => {
+    if ($(k).type === 'checkbox') $(k).checked = config[k];
+    else $(k).value = config[k];
+  });
+  document.querySelector('input[name=voz][value=' + config.voz + ']').checked = true;
+  $('vel').textContent = Number(config.velocidade).toFixed(2) + 'x';
+  document.body.classList.toggle('alto', config.contraste);
+  listarVozes();
+}
+
+document.querySelectorAll('[data-pagina]').forEach(a => { a.href = S.linkPara(a.dataset.pagina); });
+$('unidade').textContent = S.unidade;
+Object.keys(S.PERFIS).forEach(k => $('perfil').add(new Option(S.PERFIS[k].nome, k)));
+
+CAMPOS.forEach(k => {
+  $(k).onchange = () => {
+    const campo = $(k);
+    if (k === 'perfil') return S.aplicarPerfil(campo.value);
+    const valor = campo.type === 'checkbox' ? campo.checked : NUMEROS.includes(k) ? Number(campo.value) : campo.value;
+    S.salvarConfig({ [k]: valor });
+  };
+});
+document.querySelectorAll('input[name=voz]').forEach(r => {
+  r.onchange = () => S.salvarConfig({ voz: r.value, vozURI: '' });
+});
+$('vozURI').onchange = e => S.salvarConfig({ vozURI: e.target.value });
+$('testarVoz').onclick = () => testarVoz(S.obterConfig());
+
+const nuvem = S.obterNuvem();
+$('url').value = nuvem.url;
+$('chave').value = nuvem.chave;
+$('modoNuvem').value = nuvem.modo;
+
+function gravarNuvem(url) {
+  const ok = S.salvarNuvem({ url, chave: $('chave').value.trim(), modo: $('modoNuvem').value });
+  if (ok) location.reload();
+  else $('msgNuvem').textContent = 'Confira a URL do Firebase e a chave (16 a 40 letras minúsculas ou números).';
+}
+$('salvarNuvem').onclick = () => gravarNuvem($('url').value);
+$('desligar').onclick = () => gravarNuvem('');
+
+$('json').value = JSON.stringify({
+  unidade: S.unidade,
+  chave_api: nuvem.chave,
+  nome: 'Gabriel',
+  senha: '42',
+  destino: 'Consultório 3',
+  prioridade: false
+}, null, 2);
+$('copiarJson').onclick = async () => {
+  if (await copiar($('json').value)) $('msgJson').textContent = 'JSON copiado.';
+};
+$('testarJson').onclick = () => {
+  const r = S.receberPayloadExterno($('json').value);
+  $('msgJson').textContent = r.ok ? 'Chamado enviado para as telas da unidade.' : r.erro;
+};
+
+aoMudarVozes(listarVozes);
+S.aoMudarStatus((codigo, rotulo) => {
+  $('status').textContent = rotulo;
+  $('status').className = 'selo ' + codigo;
+});
+S.ouvir(preencher);
+S.conectar();
+</script>
+</body>
+</html>

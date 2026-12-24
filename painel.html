@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kumisora · Painel</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="tela">
+  <header class="topo">
+    <a class="marca" data-pagina="index.html"><span data-logo></span>Kumisora</a>
+    <a class="botao" data-pagina="config.html">Ajustes</a>
+  </header>
+  <div class="topo"><b id="unidade"></b><span class="selo" id="status"></span></div>
+  <label>Perfil<select id="perfil"></select></label>
+  <form class="cartao" id="form" autocomplete="off">
+    <label>Nome (opcional)<input id="nome" maxlength="60"></label>
+    <label>Senha / Número (opcional)<input id="senha" maxlength="12"></label>
+    <label>Destino / Sala (opcional)<input id="destino" maxlength="40"></label>
+    <label class="marcar"><input type="checkbox" id="prioridade">Prioridade</label>
+    <p class="aviso" id="erro" role="alert"></p>
+    <div class="dupla">
+      <button type="button" class="botao" id="adicionar">Adicionar à fila</button>
+      <button type="submit" class="botao forte">Chamar agora</button>
+    </div>
+  </form>
+  <button class="botao cheio" id="copiar">Copiar link pareado da TV</button>
+  <a class="botao" data-pagina="tv.html" target="_blank" rel="noopener">Abrir TV em outra aba</a>
+  <strong id="resumo"></strong>
+  <div class="tela" id="lista" style="padding:0"></div>
+</main>
+<script type="module">
+import { el, copiar } from './intro.js';
+import * as S from './sync.js';
+
+const $ = id => document.getElementById(id);
+const ROTULOS = { aguardando: 'Aguardando', chamando: 'Chamando', atendido: 'Atendido', ausente: 'Ausente' };
+
+document.querySelectorAll('[data-pagina]').forEach(a => { a.href = S.linkPara(a.dataset.pagina); });
+$('unidade').textContent = S.unidade;
+Object.keys(S.PERFIS).forEach(k => $('perfil').add(new Option(S.PERFIS[k].nome, k)));
+$('perfil').onchange = e => S.aplicarPerfil(e.target.value);
+
+function registrar(chamarAgora) {
+  const item = S.adicionar({
+    nome: $('nome').value,
+    senha: $('senha').value,
+    destino: $('destino').value,
+    prioridade: $('prioridade').checked
+  }, chamarAgora);
+  if (!item) {
+    $('erro').textContent = 'Preencha o Nome ou a Senha/Número.';
+    return;
+  }
+  $('erro').textContent = '';
+  $('nome').value = $('senha').value = '';
+  $('prioridade').checked = false;
+  $('nome').focus();
+}
+
+function botao(texto, classe, acao) {
+  const b = el('button', 'botao ' + classe, texto);
+  b.onclick = acao;
+  return b;
+}
+
+function cartao(i) {
+  const c = el('article', 'cartao item ' + i.status);
+  const acoes = el('div', 'dupla');
+  acoes.append(
+    botao('Chamar', 'forte', () => S.chamar(i.id, $('destino').value)),
+    botao('Repetir voz', '', () => S.chamar(i.id, $('destino').value)),
+    botao('Atendido', 'cheio', () => S.encerrar(i.id, 'atendido')),
+    botao('Ausente', '', () => S.encerrar(i.id, 'ausente'))
+  );
+  c.append(
+    el('strong', '', [i.senha && 'Senha ' + i.senha, i.nome].filter(Boolean).join(' · ')),
+    el('span', 'apoio', [ROTULOS[i.status], i.destino, i.prioridade && 'PRIORIDADE'].filter(Boolean).join(' · ')),
+    acoes
+  );
+  return c;
+}
+
+function desenhar(itens) {
+  const config = S.obterConfig();
+  document.body.classList.toggle('alto', config.contraste);
+  $('perfil').value = config.perfil;
+  $('destino').placeholder = S.PERFIS[config.perfil].exemplo;
+  $('resumo').textContent = S.textoFila();
+  const com = status => itens.filter(i => status.includes(i.status));
+  const ordem = [
+    ...com(['chamando']).sort((a, b) => b.chamadoEm - a.chamadoEm),
+    ...com(['aguardando']).sort((a, b) => b.prioridade - a.prioridade || a.criado - b.criado),
+    ...com(['atendido', 'ausente']).sort((a, b) => b.atualizado - a.atualizado).slice(0, 10)
+  ];
+  $('lista').textContent = '';
+  ordem.forEach(i => $('lista').append(cartao(i)));
+}
+
+$('form').onsubmit = e => { e.preventDefault(); registrar(true); };
+$('adicionar').onclick = () => registrar(false);
+$('copiar').onclick = async () => {
+  if (await copiar(S.linkPareado('tv.html'))) $('copiar').textContent = 'Link copiado ✓';
+};
+
+S.aoMudarStatus((codigo, rotulo) => {
+  $('status').textContent = rotulo;
+  $('status').className = 'selo ' + codigo;
+});
+S.ouvir(desenhar);
+S.conectar();
+</script>
+</body>
+</html>

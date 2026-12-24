@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kumisora</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="tela">
+  <header class="topo"><span class="marca"><span data-logo></span>Kumisora</span></header>
+  <p class="apoio">Chamada de filas com painel visual e voz.</p>
+  <section class="cartao">
+    <span>Código da unidade</span>
+    <div class="codigo" id="codigo"></div>
+    <input id="novo" maxlength="20" autocapitalize="characters" placeholder="Outro código, ex.: KUMI-482">
+    <div class="dupla">
+      <button class="botao" id="usar">Usar código</button>
+      <button class="botao" id="gerar">Gerar novo</button>
+    </div>
+  </section>
+  <a class="botao forte" data-pagina="painel.html">Abrir painel de chamada</a>
+  <a class="botao cheio" data-pagina="tv.html">Abrir TV / caixa de som</a>
+  <a class="botao" data-pagina="config.html">Configurações</a>
+  <button class="botao" id="copiar">Copiar link pareado da TV</button>
+  <p class="aviso" id="msg" role="status"></p>
+</main>
+<script type="module">
+import { copiar } from './intro.js';
+import { unidade, normalizarUnidade, gerarUnidade, linkPara, linkPareado, obterConfig } from './sync.js';
+
+const $ = id => document.getElementById(id);
+const trocar = u => { location.href = 'index.html?unidade=' + u; };
+
+history.replaceState(null, '', '?unidade=' + unidade);
+document.body.classList.toggle('alto', obterConfig().contraste);
+$('codigo').textContent = unidade;
+document.querySelectorAll('[data-pagina]').forEach(a => { a.href = linkPara(a.dataset.pagina); });
+$('usar').onclick = () => {
+  const u = normalizarUnidade($('novo').value);
+  if (u.length < 3) { $('msg').textContent = 'Digite um código com pelo menos 3 caracteres.'; return; }
+  trocar(u);
+};
+$('gerar').onclick = () => trocar(gerarUnidade());
+$('copiar').onclick = async () => {
+  if (await copiar(linkPareado('tv.html'))) $('msg').textContent = 'Link da TV copiado.';
+};
+</script>
+</body>
+</html>

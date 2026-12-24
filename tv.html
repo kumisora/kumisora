@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kumisora · TV</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="tv">
+  <header class="topo">
+    <a class="marca" data-pagina="index.html"><span data-logo></span>Kumisora</a>
+    <span><b id="unidade"></b> <span class="selo" id="status"></span></span>
+  </header>
+  <main class="palco" id="palco" aria-live="polite">
+    <div class="rotulo"><i class="ponto"></i><span id="rotulo"></span></div>
+    <div class="senha" id="senha"></div>
+    <div class="nome" id="nome"></div>
+    <div class="destino" id="destino"></div>
+  </main>
+  <section>
+    <div class="ultimos" id="ultimos"></div>
+    <p class="fila" id="fila"></p>
+  </section>
+  <footer class="controles">
+    <p class="aviso" id="aviso">Toque em Ativar áudio para ouvir os chamados.</p>
+    <button class="botao forte" id="ativar">Ativar áudio</button>
+    <button class="botao" id="testar">Testar caixa / Bluetooth</button>
+    <button class="botao" id="modo"></button>
+    <button class="botao" id="cheia">Tela cheia</button>
+  </footer>
+</div>
+<script type="module">
+import { el, fimDaIntro } from './intro.js';
+import * as S from './sync.js';
+import { desbloquearAudio, falarChamado, testarSaida, audioOcupado, audioLiberado, temVoz, vozesPt } from './audio.js';
+
+const $ = id => document.getElementById(id);
+const vistos = new Set();
+const buffer = [];
+let pronta = false;
+let ultimaFala = 0;
+let atual = null;
+
+function anunciar(item) {
+  if (!pronta) {
+    buffer.push(item);
+    return;
+  }
+  const valido = () => {
+    const a = S.buscar(item.id);
+    return !!a && a.status === 'chamando' && a.chamada === item.chamada;
+  };
+  falarChamado(item, S.obterConfig(), valido).then(() => { ultimaFala = Date.now(); });
+}
+
+function desenhar(itens) {
+  const config = S.obterConfig();
+  const chamados = itens.filter(i => i.chamadoEm).sort((a, b) => b.chamadoEm - a.chamadoEm);
+  atual = chamados[0] || null;
+  const ativo = !!atual && atual.status === 'chamando';
+  document.body.classList.toggle('alto', config.contraste);
+  $('palco').classList.toggle('ativo', ativo);
+  $('rotulo').textContent = !atual ? 'Aguardando o primeiro chamado' : ativo ? 'Chamando agora' : 'Último chamado';
+  $('senha').textContent = atual && atual.senha ? 'Senha ' + atual.senha : '';
+  $('nome').textContent = atual ? S.mascarar(atual.nome, config.mascara) : '';
+  $('destino').textContent = atual ? atual.destino : '';
+  $('ultimos').textContent = '';
+  chamados.slice(1, 5).forEach(i => {
+    const caixa = el('div', '', S.mascarar(i.nome, config.mascara) || 'Senha ' + i.senha);
+    caixa.append(el('small', '', [i.nome && i.senha && 'Senha ' + i.senha, i.destino].filter(Boolean).join(' · ')));
+    $('ultimos').append(caixa);
+  });
+  $('fila').textContent = config.contador ? S.textoFila() : '';
+}
+
+function receber(itens, inicial) {
+  itens
+    .filter(i => i.chamada && !vistos.has(i.chamada))
+    .sort((a, b) => a.chamadoEm - b.chamadoEm)
+    .forEach(i => {
+      vistos.add(i.chamada);
+      if (i.status === 'chamando' && (!inicial || Date.now() - i.chamadoEm < 15000)) anunciar(i);
+    });
+  desenhar(itens);
+}
+
+async function manterTela() {
+  try { await navigator.wakeLock.request('screen'); } catch (e) { console.warn(e); }
+}
+
+function marcarAtivo() {
+  $('ativar').textContent = 'Áudio ativo ✓';
+  $('aviso').textContent = !temVoz()
+    ? 'Este navegador não tem voz. Use outro navegador ou aparelho.'
+    : vozesPt().length ? '' : 'Nenhuma voz em português encontrada. Faça o teste de som.';
+  manterTela();
+}
+
+function aplicarModo(soAudio) {
+  document.body.classList.toggle('so-audio', soAudio);
+  $('modo').textContent = soAudio ? 'Modo: Só Áudio' : 'Modo: TV + Áudio';
+  try { localStorage.setItem('kumi:modo', soAudio ? 'audio' : 'tv'); } catch (e) { console.warn(e); }
+}
+
+document.querySelectorAll('[data-pagina]').forEach(a => { a.href = S.linkPara(a.dataset.pagina); });
+$('unidade').textContent = S.unidade;
+$('ativar').onclick = () => { desbloquearAudio(); marcarAtivo(); };
+$('testar').onclick = () => { testarSaida(S.obterConfig()); marcarAtivo(); };
+$('modo').onclick = () => aplicarModo(!document.body.classList.contains('so-audio'));
+$('cheia').onclick = () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+};
+let modoSalvo = '';
+try { modoSalvo = localStorage.getItem('kumi:modo'); } catch (e) { console.warn(e); }
+aplicarModo(modoSalvo === 'audio');
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && audioLiberado()) manterTela();
+});
+
+S.aoMudarStatus((codigo, rotulo) => {
+  $('status').textContent = rotulo;
+  $('status').className = 'selo ' + codigo;
+});
+S.ouvir(receber);
+S.conectar();
+
+fimDaIntro.then(() => setTimeout(() => {
+  pronta = true;
+  buffer.splice(0).forEach(anunciar);
+}, 1));
+
+setInterval(() => {
+  const segundos = Number(S.obterConfig().repeticao);
+  if (!segundos || !pronta || !audioLiberado() || audioOcupado()) return;
+  if (atual && atual.status === 'chamando' && Date.now() - ultimaFala >= segundos * 1000) anunciar(atual);
+}, 1000);
+</script>
+</body>
+</html>
